@@ -87,8 +87,8 @@ export const house = {
     W(113.5, 401.5, 113.5, 453.5, INT, { openings: [door(441, 24, { hinge: 'end' })] }),  // bath 2 door
     W(15, 453.5, 148, 453.5, INT, { openings: [door(134, 26, { hinge: 'end' })] }),       // bed 2 door
     W(148, 453.5, 148, 489, INT),
-    W(126, 489.5, 126, 562, INT, { openings: [door(526, 18, { leaf: false })] }),        // bed 2 closet
-    W(126, 489.5, 148, 489.5, INT),
+    W(126, 489, 126, 562, INT, { openings: [door(526, 18, { leaf: false })] }),        // bed 2 closet
+    W(126, 489, 148, 489, INT),
   ],
 
   rooms: [

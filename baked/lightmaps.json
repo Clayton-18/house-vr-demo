@@ -2,18 +2,18 @@
  "groups": {
   "BAKE_ARCH": {
    "file": "lm_arch.png",
-   "intensity": 2.9338644300539483,
-   "median": 0.5938366651535034
+   "intensity": 3.0056436479706115,
+   "median": 0.6812465190887451
   },
   "BAKE_FURN": {
    "file": "lm_furn.png",
-   "intensity": 3.220783435192305,
-   "median": 0.2736707031726837
+   "intensity": 3.242083505256883,
+   "median": 0.3039531111717224
   },
   "BAKE_GROUND": {
    "file": "lm_ground.png",
-   "intensity": 1.7051356520849406,
-   "median": 1.6410181522369385
+   "intensity": 1.7051307405393148,
+   "median": 1.6410200595855713
   }
  },
  "exposure": 0.6

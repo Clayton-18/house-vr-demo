@@ -35,9 +35,9 @@ const head = new THREE.Object3D();
 head.position.y = 1.6;
 player.add(head);
 scene.add(player);
-const camMono = new THREE.PerspectiveCamera(70, 1, 0.05, 400);
-const camL = new THREE.PerspectiveCamera(85, 1, 0.05, 400);
-const camR = new THREE.PerspectiveCamera(85, 1, 0.05, 400);
+const camMono = new THREE.PerspectiveCamera(70, 1, 0.1, 200);
+const camL = new THREE.PerspectiveCamera(85, 1, 0.1, 200);
+const camR = new THREE.PerspectiveCamera(85, 1, 0.1, 200);
 head.add(camMono, camL, camR);
 
 // ---------- sky (also lights the Blender bake, so outside and inside match) ----------
@@ -430,6 +430,6 @@ renderer.setAnimationLoop(() => {
 });
 
 // for automated checks
-window.__hv = { player, head, collide, onStep, scene, root, ready, renderer,
+window.__hv = { player, head, collide, onStep, scene, root, ready, renderer, built,
   look: (yaw, pitch) => { deskYaw = yaw; deskPitch = pitch; },
   hideRoof: (v) => root.traverse((o) => { if (o.isMesh && /roof|ceiling/.test([].concat(o.material)[0].name)) o.visible = !v; }) };
