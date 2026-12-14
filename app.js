@@ -69,6 +69,21 @@ const textures = {
       }
     }
   }), 1.6],
+  // light wood-look plank tile; tinted by the room color
+  plank: [canvasTex(512, (g, s) => {
+    const rows = 6, rh = s / rows;
+    for (let r = 0; r < rows; r++) {
+      let x = -rnd(0, s);
+      while (x < s) {
+        const len = s * rnd(0.55, 0.95);
+        g.fillStyle = `hsl(${rnd(28, 36)},${rnd(6, 14)}%,${rnd(84, 93)}%)`;
+        g.strokeStyle = 'rgba(80,70,60,.28)';
+        g.lineWidth = 2;
+        for (const off of [0, -s]) { g.fillRect(x + off, r * rh, len, rh); g.strokeRect(x + off, r * rh, len, rh); }
+        x += len;
+      }
+    }
+  }), 2.4],
   tile: [canvasTex(256, (g, s) => {
     g.fillStyle = '#f4f4f4'; g.fillRect(0, 0, s, s);
     const n = 4, ts = s / n;
@@ -119,6 +134,8 @@ const H = house.wallHeight;
 const wallMat = new THREE.MeshStandardMaterial({ color: house.wallColor, roughness: 0.92 });
 const trimMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 });
 const glassMat = new THREE.MeshStandardMaterial({ color: '#a9cbe6', transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false });
+const claddingMat = new THREE.MeshStandardMaterial({ color: house.exteriorColor || house.wallColor, roughness: 0.95 });
+const SIDES = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }; // plan directions (x, z)
 const collisionSegs = []; // {ax, az, bx, bz, half}
 const collisionBoxes = []; // {minX, maxX, minZ, maxZ}
 let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -138,10 +155,20 @@ for (const wall of house.walls) {
   minX = Math.min(minX, ax, bx); maxX = Math.max(maxX, ax, bx);
   minZ = Math.min(minZ, az, bz); maxZ = Math.max(maxZ, az, bz);
 
+  // a thin skin on one face of the wall: brick-tone outside, or an accent paint color inside
+  const skins = [];
+  if (wall.out) skins.push({ n: SIDES[wall.out], mat: claddingMat });
+  if (wall.paint) skins.push({ n: SIDES[wall.paint.side], mat: new THREE.MeshStandardMaterial({ color: wall.paint.color, roughness: 0.92 }) });
   const piece = (s0, s1, y0, y1, mat = wallMat, depth = t) => {
     if (s1 - s0 < 0.001 || y1 - y0 < 0.001) return;
     const s = (s0 + s1) / 2;
-    addBox(s1 - s0, y1 - y0, depth, mat, ax + ux * s, (y0 + y1) / 2, az + uz * s, -ang);
+    const cx = ax + ux * s, cz = az + uz * s;
+    addBox(s1 - s0, y1 - y0, depth, mat, cx, (y0 + y1) / 2, cz, -ang);
+    if (mat !== wallMat) return;
+    for (const sk of skins) {
+      const off = t / 2 + 0.006;
+      addBox(s1 - s0, y1 - y0, 0.01, sk.mat, cx + sk.n[0] * off, (y0 + y1) / 2, cz + sk.n[1] * off, -ang);
+    }
   };
   const solid = (s0, s1) => {
     if (s1 - s0 > 0.001) collisionSegs.push({ ax: ax + ux * s0, az: az + uz * s0, bx: ax + ux * s1, bz: az + uz * s1, half: t / 2 });
@@ -161,6 +188,11 @@ for (const wall of house.walls) {
       piece(s0 - trim, s1 + trim, dh, dh + trim, trimMat, td);
       solid(collStart, s0);
       collStart = s1;
+    } else if (op.type === 'panel') {
+      // closed door (e.g. garage): a flat panel set into the opening, still solid
+      const ph = op.height || 2.13;
+      piece(s0, s1, ph, H);
+      piece(s0, s1, 0, ph, new THREE.MeshStandardMaterial({ color: op.color || '#eeeeee', roughness: 0.7 }), t * 0.5);
     } else {
       piece(s0, s1, 0, op.sill);
       piece(s0, s1, op.head, H);
@@ -192,7 +224,15 @@ for (const room of house.rooms) {
 
 for (const f of house.furniture) {
   const y = f.y || 0;
-  addBox(f.w, f.h, f.d, new THREE.MeshStandardMaterial({ color: f.color, roughness: 0.8 }), f.x, y + f.h / 2, f.z);
+  const mat = new THREE.MeshStandardMaterial({ color: f.color, roughness: 0.8 });
+  if (f.shape === 'cyl') {
+    const r = Math.min(f.w, f.d) / 2;
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, f.h, 28), mat);
+    m.position.set(f.x, y + f.h / 2, f.z);
+    scene.add(m);
+  } else {
+    addBox(f.w, f.h, f.d, mat, f.x, y + f.h / 2, f.z);
+  }
   if (f.solid !== false && y < 1.0) {
     collisionBoxes.push({ minX: f.x - f.w / 2, maxX: f.x + f.w / 2, minZ: f.z - f.d / 2, maxZ: f.z + f.d / 2 });
   }
@@ -203,7 +243,7 @@ const ceil = new THREE.Mesh(new THREE.PlaneGeometry(maxX - minX, maxZ - minZ), n
 ceil.rotation.x = Math.PI / 2;
 ceil.position.set((minX + maxX) / 2, H - 0.002, (minZ + maxZ) / 2);
 scene.add(ceil);
-addBox(maxX - minX + 0.8, 0.25, maxZ - minZ + 0.8, new THREE.MeshStandardMaterial({ color: '#5a5e65', roughness: 0.9 }),
+const roof = addBox(maxX - minX + 0.8, 0.25, maxZ - minZ + 0.8, new THREE.MeshStandardMaterial({ color: '#5a5e65', roughness: 0.9 }),
   (minX + maxX) / 2, H + 0.125, (minZ + maxZ) / 2);
 floorRect(minX - 80, minZ - 80, maxX + 80, maxZ + 80, -0.01, new THREE.MeshStandardMaterial({ map: textures.grass[0], roughness: 1 }), textures.grass[1]);
 
@@ -417,4 +457,5 @@ renderer.setAnimationLoop(() => {
 });
 
 // for automated checks
-window.__hv = { player, head, collide, onStep };
+window.__hv = { player, head, collide, onStep, scene, roof, ceil,
+  look: (yaw, pitch) => { deskYaw = yaw; deskPitch = pitch; } };
