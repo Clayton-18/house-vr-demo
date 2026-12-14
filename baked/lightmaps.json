@@ -1,0 +1,20 @@
+{
+ "groups": {
+  "BAKE_ARCH": {
+   "file": "lm_arch.png",
+   "intensity": 2.9338644300539483,
+   "median": 0.5938366651535034
+  },
+  "BAKE_FURN": {
+   "file": "lm_furn.png",
+   "intensity": 3.220783435192305,
+   "median": 0.2736707031726837
+  },
+  "BAKE_GROUND": {
+   "file": "lm_ground.png",
+   "intensity": 1.7051356520849406,
+   "median": 1.6410181522369385
+  }
+ },
+ "exposure": 0.6
+}
