@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>360 video player</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;color:#eee;font:16px/1.4 -apple-system,system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+  canvas{display:block;position:fixed;inset:0;width:100vw;height:100vh}
+  #menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:#0b0d10;z-index:5;overflow:auto}
+  #menu h1{font-size:22px;margin:0 0 4px;font-weight:600}
+  #menu p{margin:0;max-width:420px;color:#aab}
+  button,label.btn{font:inherit;font-size:17px;border:0;border-radius:12px;padding:14px 22px;min-width:240px;background:#2f6fed;color:#fff;cursor:pointer}
+  button.alt{background:#2a2f38}
+  button:disabled{opacity:.4}
+  #file{display:none}
+  #name{color:#8c8;min-height:1.4em;font-size:14px}
+  #hud{position:fixed;left:0;right:0;bottom:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom));display:none;align-items:center;gap:12px;background:linear-gradient(transparent,#000a);z-index:3}
+  #hud button{min-width:0;padding:8px 14px;font-size:15px}
+  #bar{flex:1;height:6px;background:#fff3;border-radius:3px;position:relative}
+  #fill{position:absolute;left:0;top:0;bottom:0;background:#fff;border-radius:3px;width:0}
+  #split{position:fixed;top:0;bottom:0;left:50%;width:2px;margin-left:-1px;background:#000;display:none;z-index:2}
+  #toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);background:#000b;padding:10px 16px;border-radius:10px;display:none;z-index:4}
+</style>
+</head>
+<body>
+<div id="menu">
+  <h1>360 video player</h1>
+  <p>Pick a 360 video saved on this phone. It plays here on the phone and is never uploaded anywhere.</p>
+  <label class="btn" for="file">1. Choose the video</label>
+  <input id="file" type="file" accept="video/*,.mp4,.mov">
+  <div id="name"></div>
+  <button id="goHead" disabled>2. Play in headset</button>
+  <button id="goPhone" class="alt" disabled>Play on the phone (no headset)</button>
+  <p style="font-size:13px">Headset: turn the phone sideways, tap Play, then slide it into the headset. Look around by turning your head. Tap the screen (or the headset button) to pause. Double-tap to re-centre the view in front of you.</p>
+</div>
+<div id="split"></div>
+<div id="hud"><button id="pp">Pause</button><div id="bar"><div id="fill"></div></div><button id="back" class="alt">Menu</button></div>
+<div id="toast"></div>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
+<script type="module">
+import * as THREE from 'three';
+const $=id=>document.getElementById(id), D2R=Math.PI/180;
+const video=document.createElement('video');
+video.playsInline=true; video.setAttribute('playsinline',''); video.setAttribute('webkit-playsinline',''); video.muted=true; video.loop=false; video.preload='auto'; video.crossOrigin='anonymous';
+let url=null;
+$('file').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f) return;
+  if(url) URL.revokeObjectURL(url); url=URL.createObjectURL(f); video.src=url; video.load();
+  $('name').textContent=f.name+'  ('+(f.size/1e6).toFixed(0)+' MB)'; $('goHead').disabled=$('goPhone').disabled=false;
+});
+const renderer=new THREE.WebGLRenderer({antialias:false}); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight); renderer.autoClear=false; document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(80,innerWidth/innerHeight,.1,200);
+const tex=new THREE.VideoTexture(video); tex.colorSpace=THREE.SRGBColorSpace; tex.minFilter=THREE.LinearFilter; tex.generateMipmaps=false;
+const geo=new THREE.SphereGeometry(50,96,64); geo.scale(-1,1,1);
+const sphere=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:tex})); sphere.rotation.y=-Math.PI/2; scene.add(sphere);   // video centre straight ahead
+// phone motion -> view direction
+const orient={alpha:0,beta:90,gamma:0,have:false};
+addEventListener('deviceorientation',e=>{ if(e.alpha==null) return; orient.alpha=e.alpha; orient.beta=e.beta; orient.gamma=e.gamma; orient.have=true; });
+const zee=new THREE.Vector3(0,0,1), eul=new THREE.Euler(), q0=new THREE.Quaternion(), q1=new THREE.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5));
+const dev=new THREE.Quaternion(), yawFix=new THREE.Quaternion(), yAxis=new THREE.Vector3(0,1,0);
+const screenAngle=()=>(screen.orientation&&typeof screen.orientation.angle==='number')?screen.orientation.angle:(window.orientation||0);
+function readDev(o){ eul.set(orient.beta*D2R,orient.alpha*D2R,-orient.gamma*D2R,'YXZ'); return o.setFromEuler(eul).multiply(q1).multiply(q0.setFromAxisAngle(zee,-screenAngle()*D2R)); }
+const yawOf=q=>{const f=new THREE.Vector3(0,0,-1).applyQuaternion(q); return Math.atan2(-f.x,-f.z);};
+let align=true;
+function recentre(){ align=true; toast('View re-centred'); }
+// drag to look (phone mode, or no motion sensor)
+let dYaw=0,dPitch=0,drag=null;
+addEventListener('pointerdown',e=>{ if(e.target.closest('#hud,#menu')) return; drag={x:e.clientX,y:e.clientY,t:performance.now(),moved:false}; });
+addEventListener('pointermove',e=>{ if(!drag) return; const dx=e.clientX-drag.x, dy=e.clientY-drag.y; if(Math.abs(dx)+Math.abs(dy)>6) drag.moved=true; if(drag.moved){ dYaw+=dx*.005; dPitch=Math.max(-1.4,Math.min(1.4,dPitch+dy*.005)); drag.x=e.clientX; drag.y=e.clientY; } });
+let lastTap=0, tapTimer=null;
+addEventListener('pointerup',e=>{ if(!drag) return; const moved=drag.moved; drag=null; if(moved||!playing) return;
+  const now=performance.now(); if(now-lastTap<320){ clearTimeout(tapTimer); lastTap=0; recentre(); return; } lastTap=now;
+  tapTimer=setTimeout(()=>{ toggle(); },330); });
+function toast(t){ const el=$('toast'); el.textContent=t; el.style.display='block'; clearTimeout(toast.h); toast.h=setTimeout(()=>el.style.display='none',1200); }
+let mode=null, playing=false, wake=null;
+async function start(m){
+  mode=m;
+  try{ if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); }catch(e){}
+  try{ wake=await navigator.wakeLock?.request('screen'); }catch(e){}
+  $('menu').style.display='none'; $('hud').style.display=m==='phone'?'flex':'none'; $('split').style.display=m==='head'?'block':'none';
+  align=true; dYaw=0; dPitch=0; video.currentTime=video.ended?0:video.currentTime;
+  try{ await video.play(); playing=true; }catch(e){ toast('Tap to start'); playing=true; }
+  $('pp').textContent='Pause';
+}
+function toggle(){ if(video.paused){ video.play(); toast('Play'); $('pp').textContent='Pause'; } else { video.pause(); toast('Paused'); $('pp').textContent='Play'; } }
+$('goHead').onclick=()=>start('head'); $('goPhone').onclick=()=>start('phone');
+$('pp').onclick=toggle; $('back').onclick=()=>{ video.pause(); playing=false; $('menu').style.display='flex'; $('hud').style.display='none'; $('split').style.display='none'; wake?.release?.(); };
+$('bar').addEventListener('pointerdown',e=>{ const r=$('bar').getBoundingClientRect(); if(video.duration) video.currentTime=video.duration*Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)); });
+video.addEventListener('ended',()=>{ toast('The end'); setTimeout(()=>$('back').onclick(),1500); });
+document.addEventListener('visibilitychange',async()=>{ if(!document.hidden&&playing) try{ wake=await navigator.wakeLock?.request('screen'); }catch(e){} });
+addEventListener('resize',()=>renderer.setSize(innerWidth,innerHeight));
+renderer.setAnimationLoop(()=>{
+  if(orient.have){
+    readDev(dev);
+    if(align){ yawFix.setFromAxisAngle(yAxis,-yawOf(dev)); align=false; dYaw=0; }
+    cam.quaternion.copy(yawFix).multiply(dev);
+    if(dYaw) cam.quaternion.premultiply(q0.setFromAxisAngle(yAxis,dYaw));
+  } else { cam.rotation.set(dPitch,dYaw,0,'YXZ'); }
+  $('fill').style.width=video.duration?(100*video.currentTime/video.duration)+'%':'0';
+  const W=innerWidth,H=innerHeight; renderer.clear();
+  if(mode==='head'){
+    cam.aspect=(W/2)/H; cam.fov=85; cam.updateProjectionMatrix();
+    renderer.setScissorTest(true);
+    for(const x of [0,W/2]){ renderer.setViewport(x,0,W/2,H); renderer.setScissor(x,0,W/2,H); renderer.render(scene,cam); }
+    renderer.setScissorTest(false);
+  } else { cam.aspect=W/H; cam.fov=75; cam.updateProjectionMatrix(); renderer.setViewport(0,0,W,H); renderer.render(scene,cam); }
+});
+</script>
+</body>
+</html>
